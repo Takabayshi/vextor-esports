@@ -54,6 +54,38 @@ const tacticalGroups={
  suppression:"Franco|Kaja"
 };
 for(const [key,group] of Object.entries(tacticalGroups))draftTraitSets[key]=new Set(group.split('|'));
+// Patch 2.2.38 review and alternate lanes seen in MSC 2026.
+const laneExtras={
+ EXP:'Aldous|Alice|Badang|Bane|Edith|Freya|Gloo|Paquito|Silvanna|Sora|Yin|Zilong|Barats|Belerick|Chou|Balmond',
+ Jungle:'Alucard|Bane|Hanzo|Saber|Yin|Guinevere|Paquito|Sun|Dyrroth|Freya',
+ Mid:'Selena',Gold:'Paquito',Roam:'Marcel|Natalia|Saber|Selena|Edith'
+};
+for(const [role,names] of Object.entries(laneExtras))for(const n of names.split('|'))draftLaneSets[role].add(n);
+const flexCases=new Set(['Gold:Paquito','EXP:Belerick','EXP:Barats','Jungle:Guinevere']);
+for(const [key,names] of Object.entries({
+ control:'Marcel|Edith|Alpha|Sora|Bane|Lukas|Lapu-Lapu|Zilong|Freya',
+ front:'Sora|Khaleed', wave:'Masha|Paquito|Sora|Ruby|X.Borg|Alice|Benedetta|Lapu-Lapu|Eudora|Lunox|Brody|Balmond|Alpha|Valentina',
+ peel:'Marcel', projectile:"Chang'e|Selena|Cyclops|Granger|Kimmy",dive:'Sora|Hanzo',
+ init:'Alpha|Sora',dps:'Lunox|Lylia|Chang\'e|Gord|Alice',objective:'Lunox|Alucard|Hanzo',
+ burst:'Aamon|Aurora|Eudora|Gusion|Harley|Hayabusa|Hirara|Kadita|Lancelot|Nolan|Paquito|Saber|Vale|Pharsa|Brody'
+})){
+ for(const n of names.split('|')){(draftTraitSets[key]??=new Set()).add(n);draftKnown.add(n)}
+}
+draftTraitSets.dps.delete('Belerick');
+draftTraitSets.early.delete('Dyrroth');
+draftTraitSets.wave.delete('Eudora');
+const kitPairs=[
+ ['Khufra',['Fanny'],'Save Bouncing Ball for the cable path.','Wait for Bouncing Ball to end before using cables.'],
+ ['Lolita',["Chang'e",'Selena'],'Face the incoming projectiles and save the shield for the key volley.','Change the firing angle or wait out the shield.'],
+ ['Diggie',['Atlas','Tigreal','Minotaur'],'Save Time Journey for the group engage.','Force Time Journey first, then stagger your next engage.'],
+ ['Minsitthar',['Harith','Lancelot','Benedetta','Wanwan'],'Place the ultimate across the entry route.','Fight outside the restriction zone and delay the dash.']
+];
+function kitAnswers(team,opponent){
+ return kitPairs.flatMap(([hero,targets,call,reply])=>{
+  const hit=targets.filter(n=>opponent.picked.includes(n));
+  return team.picked.includes(hero)&&hit.length?[{hero,hit,call,reply}]:[];
+ });
+}
 const AXES=[
  ['front','Frontline','Space and durability'],['fight','Fight setup','Engage and follow-up'],
  ['protect','Protection','Peel and disengage'],['damage','Damage balance','Meaningful physical and magic sources'],
@@ -77,11 +109,11 @@ function profile(names){
  const d=c.magic+c.physical;
  const axes={
  front:cap(c.front===0?0:c.front===1?2:3),
- fight:cap((c.init?1:0)+(c.control?1:0)+(c.aoe||c.lock>=2?1:0)),
+ fight:cap((c.init?1:0)+(c.control?1:0)+(c.aoe&&c.init&&p.members.aoe.some(n=>p.members.init.some(m=>m!==n))||c.lock>=2?1:0)),
  protect:cap((c.peel?2:0)+(c.peel>=2||c.antiDive?1:0)),
  damage:cap(c.magic&&c.physical?(d>=3?3:2):d>=2?1:0),
  objective:cap((junglerFit?1:0)+(c.objective?1:0)+(c.dps>=2||c.objective>=2?1:0)),
- wave:cap((c.wave?2:0)+(c.wave>=2||c.wave&&c.poke?1:0)),
+ wave:cap((c.wave?2:0)+(c.wave>=2?1:0)),
  early:cap(c.early>=2?3:c.early===1?2:0),
  late:cap((c.late?1:0)+(c.dps?1:0)+(c.dps&&c.peel?1:0))
  };
@@ -99,16 +131,16 @@ function tacticalNotes(a,e,style){
  if(c.late&&c.dps)good('Scaling threat','Keep damage dealers farming and protect their item timing.');
  if(c.bigSet&&c.aoe&&a.members.aoe.some(n=>!a.members.bigSet.includes(n)))combos.push({title:'Set → area damage',detail:a.members.bigSet.join(', ')+' set up '+a.members.aoe.filter(n=>!a.members.bigSet.includes(n)).join(', ')+'. Let the engage land before spending follow-up.'});
  if(c.lock&&c.dive&&a.members.dive.some(n=>!a.members.lock.includes(n)))combos.push({title:'Lockdown → burst',detail:a.members.lock.join(', ')+' create a pick window for '+a.members.dive.filter(n=>!a.members.lock.includes(n)).join(', ')+'. Convert a pick into an objective.'});
- if(c.teamHeal&&c.front)combos.push({title:'Sustain the frontline',detail:a.members.teamHeal.join(', ')+' can extend fights for '+a.members.front.join(', ')+'. Avoid taking unnecessary poke first.'});
- if(c.split&&c.wave)combos.push({title:'Side-lane pressure',detail:a.members.split.join(', ')+' can threaten a side lane while the other four maintain wave control.'});
+ if(c.teamHeal&&c.front&&a.members.teamHeal.some(n=>a.members.front.some(m=>m!==n)))combos.push({title:'Sustain the frontline',detail:a.members.teamHeal.join(', ')+' can extend fights for '+a.members.front.join(', ')+'. Avoid taking unnecessary poke first.'});
+ if(c.split&&c.wave&&a.members.split.some(n=>a.members.wave.some(m=>m!==n)))combos.push({title:'Side-lane pressure',detail:a.members.split.join(', ')+' can threaten a side lane while the other four maintain wave control.'});
  if(a.count>=2){
  if(!c.front)note('Frontline gap','Add durability or deliberately use a ranged disengage plan.','front',3);
  if(!c.init&&!c.lock&&style!=='Split push')note('No clear fight starter','Add a reliable initiator or agree to counter-engage.','init',2);
  if(!c.control&&!c.lock)note('Limited lockdown','A reliable control pick helps stop divers and secure picks.','control',3);
- if(!c.dps)note('Low sustained damage','Add sustained damage for objectives and extended fights.','dps',3);
+ if(!c.dps)note('Low sustained damage',a.count===5?'Look for a pick before Lord. Avoid a long damage race.':'Add sustained damage for objectives and extended fights.','dps',3);
  if(c.physical>=2&&!c.magic)note('Physical-heavy damage','Add a magic damage threat to diversify damage.','magic',2);
  if(c.magic>=2&&!c.physical)note('Magic-heavy damage','Add a physical damage threat to diversify damage.','physical',2);
- if(!c.peel&&(c.fragile||c.dps))note('Carry protection gap','Keep at least one defensive tool for vulnerable damage dealers.','peel',3);
+ if(!c.peel&&(c.fragile||c.dps)&&b.dive<2)note('Carry protection gap','Keep at least one defensive tool for vulnerable damage dealers.','peel',3);
  if(!c.wave&&a.count>=3)note('Wave clear gap','Mid priority and defending towers may be harder.','wave',2);
  if(c.late>=2&&!c.early)note('Slow start','Avoid forcing early contests while scaling picks farm.','early',2);
  if(style==='Split push'&&!c.split)note('No tagged side-lane threat','Pick a mobile or strong side-lane hero if you intend to split.','split',2);
@@ -116,15 +148,18 @@ function tacticalNotes(a,e,style){
  }
  if(a.unknown.length)note('Incomplete hero profiles',a.unknown.join(', ')+': review these kits manually before relying on the rubric.','',1);
  a.roles.filter(r=>r.fit===false).forEach(r=>note('Review '+r.role+' assignment',r.name+' is outside the curated common roles. Flex picks can work if practiced.','',1));
- if(e.count&&a.count){
+ if(e.count){
+ for(const x of kitAnswers(e,a))vs(x.hero+' threatens '+x.hit.join(' / '),x.reply,'',4);
+ for(const x of kitAnswers(a,e))vs(x.hero+' into '+x.hit.join(' / '),x.call,'',1);
+ if(c.burst&&c.lock&&b.fragile&&!b.peel&&e.count>=4)vs('Catch opportunity','Look for '+e.members.fragile.join(' or ')+' away from cover. Check for help before committing.','',1);
  if(b.dive>=2){if(c.peel<1)vs('Backline under threat',e.members.dive.join(', ')+' threaten your carries. Reserve a defensive cooldown.','peel',3);
  if(!c.antiDive)vs('Repeated dive pressure','Consider anti-dive control or fight beside your protection.','antiDive',2);else vs('Counter-engage available',a.members.antiDive.join(', ')+' can disrupt entries; hold tools until the dive begins.','',1)}
  if(b.front>=2&&!c.antiTank)vs('Durable opposition',e.members.front.join(', ')+' may absorb your damage. Consider tank-busting or bypassing the frontline.','antiTank',3);
  if(b.antiMobility&&c.mobility>=2)vs('Mobility restriction',e.members.antiMobility.join(', ')+' can restrict movement. Bait their control before committing dashes.','',3);
- if(b.antiCC&&c.bigSet)vs('Engage reset', 'Enemy Diggie can neutralize crowd-control setups. Track his ultimate; stagger engages.','',3);
- if(c.antiCC&&b.bigSet)vs('Anti-control response','Your Diggie can help counter the enemy set; time the defensive ultimate.','',1);
+ if(b.antiCC&&c.bigSet&&!kitAnswers(e,a).length)vs('Engage reset', 'Enemy Diggie can neutralize crowd-control setups. Track his ultimate; stagger engages.','',3);
+ if(c.antiCC&&b.bigSet&&!kitAnswers(a,e).length)vs('Anti-control response','Your Diggie can help counter the enemy set; time the defensive ultimate.','',1);
  if(b.suppression&&c.fragile)vs('Single-target lockdown',e.members.suppression.join(', ')+' threaten isolated carries. Keep vision and play behind the frontline.','peel',3);
- if(e.picked.includes('Lolita')&&c.projectile>=2)vs('Projectile denial','Enemy Lolita can disrupt projectile-based attacks. Avoid firing key projectiles into her shield.','',2);
+ if(e.picked.includes('Lolita')&&c.projectile>=2&&!kitAnswers(e,a).some(x=>x.hero==='Lolita'))vs('Projectile denial','Enemy Lolita can disrupt projectile-based attacks. Avoid firing key projectiles into her shield.','',2);
  if(b.poke>=2&&!c.init)vs('Enemy siege pressure','Avoid extended poke exchanges; find flanks or sustain through the pressure.','init',2);
  if(b.teamHeal>=1)vs('Enemy healing','Plan healing reduction and coordinated focus, rather than splitting damage.','',2);
  if(b.early>=2&&c.late>=2)vs('Early pressure vs scaling','Trade objectives rather than forcing a contest without lane priority.','early',3);
@@ -138,42 +173,53 @@ function draftUtility(a,e,style){
  if(style==='Pick-off')value+=Math.min(c.lock+c.dive,3)*.8;
  if(style==='Split push')value+=Math.min(c.split,2)*1.4;
  if(style==='Teamfight')value+=Math.min(c.bigSet,1)*1.4+Math.min(c.aoe,2)*.5;
- if(b.dive>=2)value+=c.peel?1.5:0,value+=c.antiDive?1:0;
+ if(b.dive>=2)value+=(c.peel?1.5:0)+(c.antiDive?1:0);
  if(b.front>=2)value+=c.antiTank?2:0;
  if(b.bigSet)value+=c.antiCC?2:0;
  if(b.antiCC&&c.bigSet>=1)value-=.8;
  if(b.antiMobility&&c.mobility>=2)value-=1;
  if(e.picked.includes('Lolita')&&c.projectile>=2)value-=1;
  if(b.poke>=2)value+=c.init?1:0;
+ value+=kitAnswers(a,e).length*3-kitAnswers(e,a).length*2.5;
+ if(c.burst&&c.lock)value+=1;
+ if(a.count>=4&&!c.dps)value-=2;
+ if(a.count>=4&&!c.front)value-=2;
+ if(a.count>=4&&!c.wave)value-=2;
  return value;
 }
 function availableOptions(work, a,e){
- const occupied=new Set([...work.ally,...work.enemy,...work.allyBan,...work.enemyBan].filter(Boolean));
+ const occupied=new Set([...work.ally,...work.enemy,...work.allyBan,...work.enemyBan].map(n=>n.toLowerCase()));
  const style=work.style,base=draftUtility(a,e,style);
  const emptyIndices=work.ally.map((n,i)=>n?null:i).filter(i=>i!==null),slots=emptyIndices.length?emptyIndices:[0,1,2,3,4];
  const inventory=(window.VEXTOR_HEROES||[]).map(h=>h.name), result=[];
  for(const i of slots){
  const role=draftRoles[i],comfort=new Set(rosterRoleHeroNames(role).map(n=>n.toLowerCase()));
  const old=work.ally[i],oldComfort=old&&comfort.has(old.toLowerCase());
- const pool=inventory.filter(n=>!occupied.has(n)&&draftLaneSets[role]?.has(n)&&draftKnown.has(n));
+ const pool=inventory.filter(n=>!occupied.has(n.toLowerCase())&&draftLaneSets[role]?.has(n)&&draftKnown.has(n));
  let entries=pool.map(n=>{
  const next=work.ally.slice();next[i]=n;const p=profile(next),delta=draftUtility(p,e,style)-base,com=comfort.has(n.toLowerCase());
  const gained=AXES.filter(([k])=>p.axes[k]>a.axes[k]).map(([,label])=>label);
- const traits=[];if(e.counts.dive>=2&&p.counts.antiDive>a.counts.antiDive)traits.push('anti-dive');
+ const traits=kitAnswers(p,e).filter(x=>x.hero===n).map(x=>'answers '+x.hit.join(' / '));
+ if(flexCases.has(role+':'+n))traits.unshift('Flex pick');
+ if(!a.counts.burst&&p.counts.burst&&p.counts.lock)traits.push('burst follow-up');if(e.counts.dive>=2&&p.counts.antiDive>a.counts.antiDive)traits.push('anti-dive');
  if(e.counts.front>=2&&p.counts.antiTank>a.counts.antiTank)traits.push('tank-busting');
  if(e.counts.bigSet&&p.counts.antiCC>a.counts.antiCC)traits.push('anti-control');
  if(style==='Split push'&&p.counts.split>a.counts.split)traits.push('side-lane pressure');
  const lost=AXES.filter(([k])=>p.axes[k]<a.axes[k]).map(([,label])=>label);
- return {n,i,role,old,com,delta,rank:delta+(com?1.4:0)-(oldComfort?1.4:0),gained,traits,lost};
+ return {n,i,role,old,com,delta,rank:delta+(com?1.4:0)-(flexCases.has(role+':'+n)&&!com?1.8:0)-(oldComfort?1.4:0),gained,traits,lost};
  }).filter(x=>!old||x.delta>0.4||(x.com&&!oldComfort&&x.delta>=0)).sort((x,y)=>y.rank-x.rank||y.delta-x.delta||x.n.localeCompare(y.n)).slice(0,3);
  if(entries.length)result.push({role,options:entries});
  }
  return result;
 }
 function banOptions(work,a){
- const c=a.counts,occupied=new Set([...work.ally,...work.enemy,...work.allyBan,...work.enemyBan].filter(Boolean));if(work.allyBan.every(Boolean)||a.count<2)return [];
+ const c=a.counts,occupied=new Set([...work.ally,...work.enemy,...work.allyBan,...work.enemyBan].map(n=>n.toLowerCase()));if(work.allyBan.every(Boolean)||work.enemy.every(Boolean)||a.count<1)return [];
  let options=[];
- function offer(names,why,weight){for(const n of names)if(!occupied.has(n)&&(window.VEXTOR_HEROES||[]).some(h=>h.name===n))options.push({n,why,weight})}
+ function offer(names,why,weight){for(const n of names)if(!occupied.has(n.toLowerCase())&&(window.VEXTOR_HEROES||[]).some(h=>h.name===n))options.push({n,why,weight})}
+ for(const [hero,targets] of kitPairs){
+ const hit=targets.filter(n=>a.picked.includes(n));
+ if(hit.length)offer([hero],'Can disrupt '+hit.join(' / '),6)
+ }
  if(c.bigSet)offer(['Diggie'],'Can disrupt crowd-control setups',4);
  if(c.mobility>=2)offer(['Khufra','Minsitthar'],'Can restrict dash-reliant entries',4);
  if(c.projectile>=2)offer(['Lolita'],'Can deny projectile pressure',4);
@@ -188,10 +234,51 @@ function gamePlan(a,e,style){
  let opening=c.early>=2?'Use early priority to rotate together; contest the first neutral objective only when nearby lanes can move.':c.late>=2?'Secure farm and clear safely. Trade neutral objectives if the enemy has priority.':'Play for mid and jungle coordination; check lane priority before contesting.';
  let mid=identity==='Split push'?'Keep four players ready to clear and disengage while the side-laner creates pressure.':identity==='Pick-off'?'Create a numbers advantage with vision and lockdown, then convert it into towers or objectives.':identity==='Protect gold lane'?'Rotate around your main damage dealer; reserve protection for the enemy’s first entry.':identity==='Early aggression'?'Turn strong rotations into towers and objective control; avoid chasing after the fight is won.':'Group around objective entrances, establish vision and coordinate the first engage with follow-up damage.';
  let late=c.dps&&c.peel?'Fight front-to-back around your protected damage dealer. Secure waves before starting Lord.':'Clear waves first, avoid blind face-checks and look for a safe numbers advantage before Lord.';
- if(b.dive>=2)late+=' Keep peel available for enemy divers.';
+ if(b.dive>=2)late+=c.peel?' Keep peel available for enemy divers.':' Stay close together and avoid isolated rotations.';
  if(b.antiCC&&c.bigSet)mid+=' Track the enemy anti-control ultimate before using your set.';
  plan.push(['Early · lane priority',opening],['Mid · rotations',mid],['Late · Lord and high ground',late]);
  return {identity,plan};
+}
+
+// Try both open positions together. No future enemy picks are assumed.
+let pairCache=null,coachUndo=null;
+function finishPairs(work,a,e){
+ const open=draftRoles.map((r,i)=>i).filter(i=>!work.ally[i]);
+ if(open.length!==2)return [];
+ const pools=open.map(i=>rosterRoleHeroNames(draftRoles[i]).map(x=>x.toLowerCase()));
+ const key=JSON.stringify([work.ally,work.enemy,work.allyBan,work.enemyBan,work.style,pools]);
+ if(pairCache?.key===key)return pairCache.result;
+ const used=new Set(draftSides.flatMap(s=>work[s].map(x=>x.toLowerCase())));
+ const choices=open.map(i=>(window.VEXTOR_HEROES||[]).map(h=>h.name).filter(n=>draftLaneSets[draftRoles[i]].has(n)&&!used.has(n.toLowerCase())));
+ const rows=[];
+ for(const left of choices[0])for(const right of choices[1]){
+  if(left===right)continue;
+  const names=[left,right],next=work.ally.slice();
+  let bonus=0;
+  open.forEach((i,j)=>{next[i]=names[j];bonus+=pools[j].includes(names[j].toLowerCase())?1.4:flexCases.has(draftRoles[i]+':'+names[j])?-1.8:0});
+  const p=profile(next),value=draftUtility(p,e,work.style)+bonus;
+  const gains=AXES.filter(([k])=>p.axes[k]>a.axes[k]).map(([,label])=>label);
+  const gaps=AXES.slice(0,6).filter(([k])=>p.axes[k]<2).map(([,label])=>label);
+  if(e.counts.front>=2&&!p.counts.antiTank)gaps.push('Tank damage');
+  for(const x of kitAnswers(e,p))gaps.push('Watch '+x.hero);
+  for(const x of kitAnswers(p,e))if(names.includes(x.hero))gains.unshift(x.hero+' into '+x.hit.join(' / '));
+  rows.push({names,open,value,gains,gaps});
+ }
+ rows.sort((x,y)=>y.value-x.value);
+ const best=rows[0],alt=best&&rows.find(x=>x.names.every(n=>!best.names.includes(n)));
+ const result=[best,alt].filter(Boolean);pairCache={key,result};return result;
+}
+function pairMarkup(work,a,e){
+ const pairs=finishPairs(work,a,e);
+ return pairs.length?'<section class="vx-pairs"><h3>Last two picks</h3><p class="sub">Compare two ways to finish. Tap one hero to try it.</p>'+pairs.map(row=>'<div class="vx-pair">'+row.names.map((n,j)=>'<button type="button" class="da-rec" data-da-pick="'+esc(n)+'" data-da-index="'+row.open[j]+'">'+portrait(n)+'<span><b>'+esc(n)+'</b><small>'+draftRoles[row.open[j]]+(flexCases.has(draftRoles[row.open[j]]+':'+n)?' · Flex':'')+'</small></span></button>').join('')+'<p>'+esc(row.gains.slice(0,4).join(' · ')||'Role coverage')+(row.gaps.length?'<br><span>Check '+esc(row.gaps.join(', '))+'</span>':'')+'</p></div>').join('')+'</section>':'';
+}
+function snapshotDraft(){return JSON.stringify(draftSides.map(s=>draftWork[s]))}
+function applyCoach(n,key){
+ const before=snapshotDraft(),next=JSON.parse(before),[side,i]=findSlot(key);next[draftSides.indexOf(side)][i]=n;
+ coachUndo={work:draftWork,before,after:JSON.stringify(next),n};placeHero(n,key);
+}
+function reviewInfo(){
+ return '<details class="da-expand"><summary>How picks are ranked</summary><p class="sub">Each candidate is tried in its lane. The ranking weighs team coverage, playstyle, known kit interactions and that player’s comfort pool. With two lanes open, both picks are tested together. Future picks, items and execution remain uncertain. The bars describe available tools. They are not win odds.</p><p class="sub">Manual review · <a href="https://www.mobilelegends.com/news/articleldetail?newsid=3774759" target="_blank" rel="noopener">Patch 2.2.38</a> · <a href="https://www.mobilelegends.com/hero/list" target="_blank" rel="noopener">Hero skills</a> · <a href="https://www.mlbbanalytics.com/esports?tab=matches&amp;tournament=msc-2026" target="_blank" rel="noopener">MSC 2026 draft examples</a>. Tournament examples inform flex roles only. Check the event patch before locking picks.</p></details>';
 }
 function draftAnalysisCard(){
  const work=draftWork,a=profile(work.ally),e=profile(work.enemy),isOpen=document.querySelector('.draft-analysis')?.open??true;
@@ -203,15 +290,24 @@ function draftAnalysisCard(){
  const meter=(n,enemy=false)=>'<div class="da-meter2 '+(enemy?'opponent':'')+'" title="'+esc(scaleLabel[n])+'">'+[1,2,3].map(i=>'<i class="'+(i<=n?'on':'')+'"></i>').join('')+'</div>';
  const comparison='<div class="da-compare"><div class="da-compare-head"><span>Capability</span><b>Vextor</b><b>Opponent</b></div>'+AXES.map(([k,l,h])=>'<div class="da-axis"><span title="'+esc(h)+'">'+esc(l)+'</span><div>'+meter(a.axes[k])+'<small>'+esc(scaleLabel[a.axes[k]])+'</small></div><div>'+ (e.count?meter(e.axes[k],true)+'<small>'+esc(scaleLabel[e.axes[k]])+'</small>':'<small>—</small>')+'</div></div>').join('')+'</div>';
  const gp=gamePlan(a,e,work.style),recommend=availableOptions(work,a,e),bans=banOptions(work,a);
- const top=recommend.map(r=>r.options[0]).sort((x,y)=>y.rank-x.rank).slice(0,3);
- const quickHTML=a.count<4&&top.length?'<section class="da-quick"><h3>Top next picks</h3><div class="da-rec-options">'+top.map(o=>'<button type="button" class="da-rec" data-da-pick="'+esc(o.n)+'" data-da-index="'+o.i+'">'+portrait(o.n)+'<span><b>'+esc(o.n)+(o.com?' <span class="da-star">★</span>':'')+'</b><small>'+esc(o.role+' · '+([...o.traits,...o.gained].slice(0,2).join(' · ')||'Role fit'))+'</small></span></button>').join('')+'</div></section>':'';
+ const focus=/^ally:[0-4]$/.test(draftTarget)?recommend.find(r=>r.role===draftRoles[Number(draftTarget.slice(-1))]):null;
+ const top=focus?focus.options:recommend.map(r=>r.options[0]).sort((x,y)=>y.rank-x.rank).slice(0,3);
+ const quickHTML=(a.count<4||focus)&&top.length?'<section class="da-quick"><h3>'+(focus?'Options for '+focus.role:'Top next picks')+'</h3><div class="da-rec-options">'+top.map(o=>'<button type="button" class="da-rec" data-da-pick="'+esc(o.n)+'" data-da-index="'+o.i+'">'+portrait(o.n)+'<span><b>'+esc(o.n)+(o.com?' <span class="da-star">★</span>':'')+'</b><small>'+esc(o.role+' · '+([...o.traits,...o.gained].slice(0,2).join(' · ')||'Role fit'))+'</small></span></button>').join('')+'</div></section>':'';
  const recommendHTML=recommend.length?'<details class="da-expand" '+(a.count>=4?'open':'')+'><summary>Best '+(a.count===5?'possible swaps':'next picks')+' by role</summary><p class="sub">Ranked by coverage, matchup fit, playstyle and that role’s comfort pool. Click to try an option.</p>'+recommend.map(r=>'<div class="da-rec-row"><b>'+esc(r.role)+'</b><div class="da-rec-options">'+r.options.map(o=>'<button type="button" class="da-rec" data-da-pick="'+esc(o.n)+'" data-da-index="'+o.i+'" title="'+esc(o.old?'Try replacing '+o.old:'Try picking '+o.n)+'">'+portrait(o.n)+'<span><b>'+esc(o.n)+(o.com?' <span class="da-star" title="Comfort hero for '+esc(o.role)+'">★</span>':'')+'</b><small>'+esc([...o.traits,...o.gained].slice(0,3).join(' · ')||'Role fit')+'</small>'+(o.lost.length?'<small class="da-tradeoff">Trade-off: '+esc(o.lost.join(', '))+'</small>':'')+'</span></button>').join('')+'</div></div>').join('')+'</details>':'<p class="sub">No clear improving swaps in the curated pool.</p>';
  const banHTML=bans.length?'<details class="da-expand"><summary>Situational ban targets</summary><p class="sub">Based on your current draft, not global ban rates. Check current tournament rules.</p><div class="da-rec-options">'+bans.map(o=>'<button type="button" class="da-rec" data-da-ban="'+esc(o.n)+'" title="Add '+esc(o.n)+' to first ally ban slot">'+portrait(o.n)+'<span><b>'+esc(o.n)+'</b><small>'+esc(o.why)+'</small></span></button>').join('')+'</div></details>':'';
- const priority=[...risks,...match].filter(x=>x.priority===3).slice(0,3);
- return '<details class="draft-analysis da-v2" '+(isOpen?'open':'')+'><summary><span><strong>Draft analysis</strong><small>'+esc(reason)+'</small></span><span class="da-live">LIVE</span></summary>'+(!a.count?'<p class="da-disclaimer">Add Vextor picks to reveal matchup analysis and recommendations.</p>':'<div class="da-strategy"><div><span class="sub">Selected game plan</span><h3>'+esc(gp.identity)+'</h3></div><span class="da-status">'+esc(status)+'</span></div>'+(priority.length?'<section class="da-priority"><h3>Fix first</h3>'+chips(priority)+'</section>':'')+comparison+quickHTML+recommendHTML+banHTML+'<details class="da-expand"><summary>Win condition & objective plan</summary>'+gp.plan.map(([t,d])=>'<div class="da-item"><b>'+esc(t)+'</b><p>'+esc(d)+'</p></div>').join('')+'</details><details class="da-expand"><summary>Strengths, weaknesses & combos</summary><div class="da-columns"><section><h3 class="da-good">Strengths</h3>'+notes(strengths,'No clear tagged strengths yet.')+'</section><section><h3 class="da-risk">'+(a.count<5?'Open gaps':'Weaknesses')+'</h3>'+notes(risks,'No major gaps flagged by the rubric.')+'</section></div>'+(combos.length?'<section class="da-match"><h3>Hero synergy</h3>'+chips(combos)+'</section>':'')+'</details>'+(e.count?'<details class="da-expand" open><summary>Opponent matchup</summary>'+notes(match,'No specific kit interactions flagged yet.')+'</details>':'')+'<p class="da-disclaimer">Qualitative kit-based rubric; not live patch stats, lane-win odds or win prediction. Missing on a partial draft means not yet covered. Untagged heroes and unconventional builds need manual review. <a href="https://www.mobilelegends.com/hero/list" target="_blank" rel="noopener noreferrer">Official hero reference</a></p>')+'</details>';
+ const priority=[...match,...risks].filter(x=>x.priority>=3).sort((x,y)=>y.priority-x.priority).slice(0,2);
+ const undo=coachUndo?.work===work&&coachUndo.after===snapshotDraft()?'<button type="button" class="outline vx-undo" data-da-undo>Undo '+esc(coachUndo.n)+'</button>':'';
+ const flex=a.roles.filter(r=>flexCases.has(r.role+':'+r.name)).map(r=>r.name+' '+r.role);
+ const flexNote=flex.length?'<p class="sub">Flex pick · '+esc(flex.join(', '))+'. Confirm the lane matchup and player comfort.</p>':'';
+ const laneNote=e.unknown.length?'<p class="sub">Opponent with limited data · '+esc(e.unknown.join(', '))+'</p>':'';
+ const fold=(html)=>'<details class="da-expand"><summary>Compare all eight capabilities</summary>'+html+'</details>';
+ return '<details class="draft-analysis da-v2" '+(isOpen?'open':'')+'><summary><span><strong>Draft analysis</strong><small>'+esc(reason)+'</small></span><span class="da-live">LIVE</span></summary>'+undo+flexNote+laneNote+(!a.count&&!e.count?'<p class="da-disclaimer">Add a pick on either side for draft advice.</p>':'<div class="da-strategy"><div><span class="sub">Selected game plan</span><h3>'+esc(gp.identity)+'</h3></div><span class="da-status">'+esc(status)+'</span></div>'+(priority.length?'<section class="da-priority"><h3>Fix first</h3>'+chips(priority)+'</section>':'')+pairMarkup(work,a,e)+quickHTML+recommendHTML+banHTML+fold(comparison)+'<details class="da-expand"><summary>Win condition & objective plan</summary>'+gp.plan.map(([t,d])=>'<div class="da-item"><b>'+esc(t)+'</b><p>'+esc(d)+'</p></div>').join('')+'</details><details class="da-expand"><summary>Strengths, weaknesses & combos</summary><div class="da-columns"><section><h3 class="da-good">Strengths</h3>'+notes(strengths,'No clear tagged strengths yet.')+'</section><section><h3 class="da-risk">'+(a.count<5?'Open gaps':'Weaknesses')+'</h3>'+notes(risks,'No major gaps flagged by the rubric.')+'</section></div>'+(combos.length?'<section class="da-match"><h3>Hero synergy</h3>'+chips(combos)+'</section>':'')+'</details>'+(e.count?'<details class="da-expand" open><summary>Opponent matchup</summary>'+notes(match,'No specific kit interactions flagged yet.')+'</details>':'')+reviewInfo())+'</details>';
 }
 document.addEventListener('click',e=>{
+ if(e.target.closest('[data-da-undo]')&&coachUndo?.work===draftWork&&coachUndo.after===snapshotDraft()){
+  const previous=JSON.parse(coachUndo.before);draftSides.forEach((s,i)=>draftWork[s]=previous[i]);coachUndo=null;draftDirty=true;draftSelected='';draftTarget='';renderDraftArea();return;
+ }
  const pick=e.target.closest('[data-da-pick]'),ban=e.target.closest('[data-da-ban]');if(!draftWork||(!pick&&!ban))return;
- if(pick){const n=pick.dataset.daPick,i=Number(pick.dataset.daIndex),old=draftWork.ally[i];if(i<0||i>4||!Number.isInteger(i)||heroAt(n))return;if(old&&!confirm('Try '+n+' instead of '+old+' in '+draftRoles[i]+'?'))return;placeHero(n,'ally:'+i)}
- if(ban){const n=ban.dataset.daBan,i=draftWork.allyBan.findIndex(x=>!x);if(i>=0&&!heroAt(n))placeHero(n,'allyBan:'+i)}
+ if(pick){const n=pick.dataset.daPick,i=Number(pick.dataset.daIndex),old=draftWork.ally[i];if(i<0||i>4||!Number.isInteger(i)||heroAt(n))return;if(old&&!confirm('Try '+n+' instead of '+old+' in '+draftRoles[i]+'?'))return;applyCoach(n,'ally:'+i)}
+ if(ban){const n=ban.dataset.daBan,i=draftWork.allyBan.findIndex(x=>!x);if(i>=0&&!heroAt(n))applyCoach(n,'allyBan:'+i)}
 });
