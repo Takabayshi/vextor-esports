@@ -1,0 +1,12 @@
+'use strict';
+const salt=Uint8Array.from(atob('ff2Wb8rTh+R99vq+zksrhw=='),c=>c.charCodeAt(0));
+const checkIV=Uint8Array.from(atob('VRH4qZXo39GkNsBJ'),c=>c.charCodeAt(0));
+const checkData=Uint8Array.from(atob('oWCaKmOwgzQOrYGZYM0FckhcTkJF9atk7A56qlye'),c=>c.charCodeAt(0));
+const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const encode=b=>{let a=new Uint8Array(b),out='';for(let i=0;i<a.length;i+=8192)out+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(out)};
+let key=null,attempts=0,queue=Promise.resolve();
+const STORAGE='vextor-encrypted-v1';
+async function derive(pin){let base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+window.vextorSave=value=>{if(!key)return Promise.reject(Error('Locked'));const raw=JSON.stringify(value);queue=queue.catch(()=>{}).then(async()=>{let iv=crypto.getRandomValues(new Uint8Array(12));let data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(raw));localStorage.setItem(STORAGE,JSON.stringify({iv:encode(iv),data:encode(data)}))});return queue};
+document.getElementById('unlockForm').addEventListener('submit',async e=>{e.preventDefault();let btn=e.target.querySelector('button'),msg=document.getElementById('pinError'),pin=document.getElementById('pin');btn.disabled=true;msg.textContent='Checking PIN…';try{if(attempts>=5)await new Promise(r=>setTimeout(r,3000));const candidate=await derive(pin.value);const proof=await crypto.subtle.decrypt({name:'AES-GCM',iv:checkIV},candidate,checkData);if(new TextDecoder().decode(proof)!=='VEXTOR-TEAM-HQ')throw Error();key=candidate;let stored=localStorage.getItem(STORAGE);if(stored){let rec=JSON.parse(stored);let plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(rec.iv)},key,decode(rec.data));window.vextorInitialState=JSON.parse(new TextDecoder().decode(plain))}pin.value='';document.body.classList.remove('locked');document.getElementById('lockscreen').remove();let script=document.createElement('script');script.src='app.js';document.body.append(script)}catch{attempts++;msg.textContent='Incorrect PIN or unreadable saved data.';pin.value='';pin.focus()}finally{btn.disabled=false}});
+document.getElementById('lockButton').onclick=async()=>{try{await queue}catch{}location.reload()};
